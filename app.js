@@ -133,7 +133,7 @@
     const fds = Loja.ehFimDeSemana();
     const q = est.busca.trim().toLowerCase();
     const cats = D.categorias.filter((c) => est.cardapio.some((i) => i.categoria === c.id));
-    let html = topo('<button class="btn-comanda" id="irComanda">Comanda nº ' + est.sessao.numero + '</button>') +
+    let html = topo('<button class="btn-comanda" id="irComanda">Comanda nº ' + est.sessao.numero + '</button>' + BTN_MENU) +
       '<nav class="categorias" aria-label="Categorias">' + cats.map((c, i) => '<button type="button" data-cat="' + c.id + '" aria-current="' + (i === 0) + '">' + esc(c.nome) + '</button>').join('') + '</nav>' +
       '<div class="busca"><label class="sr" for="busca">Buscar no cardápio</label><input id="busca" type="search" placeholder="Buscar: tilápia, pastel, cerveja…" value="' + esc(est.busca) + '"></div>';
 
@@ -173,6 +173,7 @@
     $app.innerHTML = html;
 
     $app.querySelector('#irComanda').addEventListener('click', () => irPara('comanda'));
+    $app.querySelector('#menu').addEventListener('click', folhaMenu);
     const $b = $app.querySelector('#busca');
     $b.addEventListener('input', () => { est.busca = $b.value; const pos = $b.selectionStart; telaCardapio(); const nb = $app.querySelector('#busca'); nb.focus(); nb.setSelectionRange(pos, pos); });
     $app.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('click', () => {
@@ -302,9 +303,9 @@
         '</article>';
     }).join('');
     const pediuConta = c.status === 'conta' || chs.indexOf('conta') >= 0;
-    $app.innerHTML = topo('<button class="btn-comanda" id="voltar">Cardápio</button>') +
+    $app.innerHTML = topo('<button class="btn-comanda" id="voltar">Cardápio</button>' + BTN_MENU) +
       '<section class="resumo-comanda"><small>Comanda nº ' + c.numero + ' · ' + esc(c.nome) + '</small><div class="valor">' + brl(c.total) + '</div>' +
-      '<div class="meta">' + (pediuConta ? 'Conta pedida. Passe no caixa e diga o número da comanda.' : 'Você paga tudo no caixa antes de ir embora.') + '</div></section>' +
+      '<div class="meta">' + (pediuConta ? 'Conta pedida. Passe no caixa e diga o número ' + c.numero + '. Quando o caixa confirmar o pagamento, esta tela muda sozinha.' + (Loja.demo ? ' (Demonstração: o caixa confirma em alguns segundos.)' : '') : 'Você paga tudo no caixa antes de ir embora.') + '</div></section>' +
       '<div class="grade-acoes">' +
       '<button class="acao larga" id="pedirMais">' + ic.mais + ' Pedir mais</button>' +
       '<button class="acao' + (chs.indexOf('garcom') >= 0 ? ' ativo' : '') + '" data-chamar="garcom">' + ic.garcom + 'Chamar a equipe<small>' + (chs.indexOf('garcom') >= 0 ? 'Já avisamos, aguarde' : 'Alguém vem até você') + '</small></button>' +
@@ -315,6 +316,7 @@
       '<div style="padding:18px 16px 0"><button class="btn linha" id="mudarPonto">' + ic.qr + ' Mudei de lugar: escanear outro ponto</button></div>' +
       '<p class="nota-rodape">A comanda vai junto para o novo ponto.' + (Loja.demo ? '<br><span class="selo-demo">Modo demonstração: a cozinha anda sozinha</span>' : '') + '</p>';
     $app.querySelector('#voltar').addEventListener('click', () => irPara('cardapio'));
+    $app.querySelector('#menu').addEventListener('click', folhaMenu);
     $app.querySelector('#pedirMais').addEventListener('click', () => irPara('cardapio'));
     $app.querySelector('#peixe').addEventListener('click', folhaPeixe);
     $app.querySelector('#mudarPonto').addEventListener('click', () => abrirScanner(trocarDePonto));
@@ -327,10 +329,46 @@
   }
 
   function telaPaga(r) {
-    $app.innerHTML = '<section class="capa" style="min-height:60dvh"><img class="logo" src="img/logo-branca.png" alt="Pesqueiro LG">' +
-      '<h1>Conta fechada. Obrigado, ' + esc(r.comanda.nome.split(' ')[0]) + '!</h1><p>Volte sempre ao Pesqueiro LG. Boa pescaria!</p></section>' +
-      '<div class="cartao"><button class="btn" id="nova">' + (est.conta ? 'Voltar ao início' : 'Abrir uma nova comanda') + '</button></div>' + rodape();
-    $app.querySelector('#nova').addEventListener('click', () => { sairDaComanda(est.conta ? null : est.sessao.ponto); });
+    clearInterval(est.timer);
+    const c = r.comanda;
+    $app.innerHTML = '<section class="capa" style="min-height:52dvh"><img class="logo" src="img/logo-branca.png" alt="Pesqueiro LG">' +
+      '<span class="chip-ponto"><i></i>Pagamento confirmado</span>' +
+      '<h1>Conta fechada. Obrigado, ' + esc(c.nome.split(' ')[0]) + '!</h1><p>Comanda nº ' + c.numero + ' · ' + brl(c.total) + '. Volte sempre ao Pesqueiro LG. Boa pescaria!</p></section>' +
+      '<div class="cartao"><div class="acoes-folha"><button class="btn" id="nova">Fazer um novo pedido</button>' +
+      (est.conta ? '<button class="btn sec" id="sairConta">Sair da conta</button>' : '') + '</div></div>' + rodape();
+    $app.querySelector('#nova').addEventListener('click', () => sairDaComanda());
+    const sc = $app.querySelector('#sairConta'); if (sc) sc.addEventListener('click', sairDaConta);
+  }
+
+  async function sairDaConta() {
+    fecharFolha();
+    await Loja.sairConta().catch(() => {});
+    est.conta = null; est.semConta = false;
+    sairDaComanda();
+  }
+
+  const BTN_MENU = '<button class="btn-menu" id="menu" aria-label="Menu"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>';
+
+  function folhaMenu() {
+    const s = est.sessao;
+    abrirFolha('<h3>' + esc(est.conta ? est.conta.nome : s.nome) + '</h3><p class="sub">' + (est.conta ? esc(est.conta.email || '') + ' · ' : 'Sem conta · ') + 'comanda nº ' + s.numero + ' · ' + esc(nomePonto(s.ponto)) + '</p>' +
+      '<div class="acoes-folha">' +
+      '<button class="btn sec" id="mTrocar">Mudei de lugar: escanear outro ponto</button>' +
+      '<button class="btn sec" id="mSairCmd">Sair desta comanda</button>' +
+      (est.conta ? '<button class="btn sec" id="mSairConta">Sair da conta / trocar de conta</button>' : '<button class="btn sec" id="mEntrar">Entrar com uma conta</button>') +
+      '<button class="btn linha" data-fechar>Fechar</button></div>' +
+      '<p class="sub" style="margin-top:12px">Sair não fecha a conta: o que você pediu continua na comanda nº ' + s.numero + ' e é pago no caixa.</p>');
+    $folha.querySelector('[data-fechar]').addEventListener('click', fecharFolha);
+    $folha.querySelector('#mTrocar').addEventListener('click', () => { fecharFolha(); abrirScanner(trocarDePonto); });
+    $folha.querySelector('#mSairCmd').addEventListener('click', () => {
+      if (!confirm('Sair da comanda nº ' + s.numero + ' neste celular? Ela continua aberta no caixa.')) return;
+      fecharFolha(); sairDaComanda();
+    });
+    const sc = $folha.querySelector('#mSairConta'); if (sc) sc.addEventListener('click', () => {
+      if (!confirm('Sair da conta? A comanda nº ' + s.numero + ' continua aberta no caixa.')) return;
+      sairDaConta();
+    });
+    const en = $folha.querySelector('#mEntrar'); if (en) en.addEventListener('click', () => { fecharFolha(); est.semConta = false; gravar(CHAVE_SESSAO, null); est.sessao = null; est.pontoUrl = null; telaEntrar(); });
   }
 
   function sairDaComanda(pontoAtual) {

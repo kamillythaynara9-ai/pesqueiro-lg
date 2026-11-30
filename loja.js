@@ -287,6 +287,12 @@
           const ordem = ['novo', 'preparo', 'pronto', 'entregue'];
           if (p.status !== 'cancelado' && ordem.indexOf(novo) > ordem.indexOf(p.status)) { p.status = novo; p.atualizado_em = agora(); mudou = true; }
         });
+        // Na demonstração o caixa confirma o pagamento sozinho alguns segundos depois de pedir a conta.
+        if (c.status === 'conta' && c.conta_em && Date.now() - new Date(c.conta_em) > 10000) {
+          c.total = totalComanda(e, c.id); c.status = 'paga'; c.forma_pagamento = 'pix'; c.fechada_em = agora();
+          e.chamados.forEach((x) => { if (x.comanda_id === c.id) x.status = 'atendido'; });
+          mudou = true;
+        }
         if (mudou) gravar(CHAVE, e);
         const chamados = e.chamados.filter((x) => x.comanda_id === c.id && x.status === 'aberto');
         return {
@@ -305,7 +311,7 @@
         if (!e.chamados.some((x) => x.comanda_id === c.id && x.tipo === tipo && x.status === 'aberto')) {
           e.chamados.push({ id: uid(), comanda_id: c.id, ponto_id: c.ponto_id, tipo: tipo, obs: String(obs || '').slice(0, 200), status: 'aberto', criado_em: agora() });
         }
-        if (tipo === 'conta') c.status = 'conta';
+        if (tipo === 'conta') { c.status = 'conta'; c.conta_em = agora(); }
         salvarDemo(e); return;
       }
       const { error } = await sb.rpc('cliente_chamar', { p_token: token, p_tipo: tipo, p_obs: obs || '' });
