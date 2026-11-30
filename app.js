@@ -10,7 +10,7 @@
 
   const est = {
     pontos: [], cardapio: [], sessao: null, carrinho: [], comanda: null,
-    pontoUrl: null, escolhido: null, busca: '', timer: null
+    pontoUrl: null, lagoUrl: null, escolhido: null, busca: '', timer: null
   };
 
   /* ---------- utilidades ---------- */
@@ -20,7 +20,10 @@
   const gravar = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ok */ } };
   const ponto = (id) => est.pontos.find((p) => p.id === id) || D.pontos.find((p) => p.id === id);
   const nomePonto = (id) => { const p = ponto(id); return p ? p.nome : id; };
-  const areaPonto = (id) => { const p = ponto(id); return p && p.area === 'restaurante' ? 'Restaurante' : 'Lago'; };
+  const lagoInfo = (idLago) => D.lagos.find((l) => l.id === idLago) || null;
+  const lagoDoPonto = (id) => { const p = ponto(id); return p ? lagoInfo(p.lago) : null; };
+  const areaPonto = (id) => { const l = lagoDoPonto(id); return l ? l.nome : 'Lago'; };
+  const rotulo = (id) => areaPonto(id) + ' · ' + nomePonto(id);
   const hora = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const qtdTxt = (i) => i.unidade === 'kg' ? String(i.qtd).replace('.', ',') + ' kg' : i.qtd + 'x';
 
@@ -71,46 +74,60 @@
     return '<p class="nota-rodape">Pesqueiro LG · pedidos pelo celular' + (Loja.demo ? '<br><span class="selo-demo">Modo demonstração</span>' : '') + '</p>';
   }
 
-  function telaEscolherPonto() {
-    const lago = est.pontos.filter((p) => p.area === 'lago');
-    const rest = est.pontos.filter((p) => p.area === 'restaurante');
-    const btn = (p) => '<button type="button" data-ponto="' + esc(p.id) + '" aria-pressed="' + (est.escolhido === p.id) + '">' + esc(p.nome.replace(/^(Ponto|Mesa) /, '')) + '</button>';
+  /* Sem QR code: escolhe o lago (só acontece se a pessoa abrir o link solto) */
+  function telaEscolherLago() {
     $app.innerHTML =
       '<section class="capa"><img class="logo" src="img/logo-branca.png" alt="Pesqueiro LG">' +
-      '<h1>Peça sem sair do lago.</h1><p>Escaneie o QR code da placa do seu ponto. Se não tiver como, escolha abaixo onde você está.</p></section>' +
-      '<div class="cartao"><h2>Onde você está?</h2><p class="sub">O pedido chega na cozinha com o seu local.</p>' +
-      '<p class="rot-area">Lago</p><div class="lista-pontos">' + lago.map(btn).join('') + '</div>' +
-      '<p class="rot-area">Restaurante</p><div class="lista-pontos">' + rest.map(btn).join('') + '</div>' +
-      '<button class="btn" id="seguir" ' + (est.escolhido ? '' : 'disabled') + '>Continuar</button>' + (est.conta ? '<button class="btn sec" id="voltarInicio" style="margin-top:10px">Voltar</button>' : '') + '</div>' + rodape();
-    $app.querySelectorAll('[data-ponto]').forEach((b) => b.addEventListener('click', () => { est.escolhido = b.dataset.ponto; telaEscolherPonto(); }));
-    $app.querySelector('#seguir').addEventListener('click', () => pontoEscolhido(est.escolhido));
+      '<h1>Peça sem sair do lago.</h1><p>Escaneie o QR code da placa do lago. Se não tiver como, escolha abaixo em qual lago você está.</p></section>' +
+      '<div class="cartao"><h2>Em qual lago você está?</h2><p class="sub">Depois é só dizer o número do seu banco.</p>' +
+      '<div class="lista-lagos">' + D.lagos.map((l) => '<button type="button" data-lago="' + l.id + '"><b>' + esc(l.nome) + '</b><small>' + l.bancos + ' bancos</small></button>').join('') + '</div>' +
+      (est.conta ? '<button class="btn sec" id="voltarInicio" style="margin-top:12px">Voltar</button>' : '') + '</div>' + rodape();
+    $app.querySelectorAll('[data-lago]').forEach((b) => b.addEventListener('click', () => { est.lagoUrl = b.dataset.lago; est.pontoUrl = null; telaFicha(); }));
     const vi = $app.querySelector('#voltarInicio'); if (vi) vi.addEventListener('click', telaInicio);
   }
 
-  function telaCadastro() {
-    const p = est.pontoUrl;
+  /* Ficha do dia + banco. É o que liga o pedido do celular à ficha que o caixa abriu na entrada. */
+  function telaFicha() {
+    const lago = est.pontoUrl ? lagoDoPonto(est.pontoUrl) : lagoInfo(est.lagoUrl);
+    if (!lago) return est.conta ? telaInicio() : telaEscolherLago();
+    const bancoFixo = est.pontoUrl ? nomePonto(est.pontoUrl).replace(/\D/g, '') : '';
     const anterior = ler('plg-cliente-dados', {});
+    const semConta = !est.conta;
     $app.innerHTML =
-      '<section class="capa"><img class="logo" src="img/logo-branca.png" alt="Pesqueiro LG">' +
-      '<span class="chip-ponto"><i></i>' + esc(nomePonto(p)) + ' · ' + areaPonto(p) + '</span>' +
-      '<h1>Bem-vindo ao Pesqueiro LG</h1><p>Faça seu pedido daqui. A gente leva até você.</p></section>' +
-      '<form class="cartao" id="cad" novalidate><h2>Antes do cardápio</h2><p class="sub">Só para a equipe saber de quem é o pedido.</p>' +
-      '<label class="campo"><span>Seu nome</span><input name="nome" autocomplete="given-name" required maxlength="60" value="' + esc(anterior.nome || '') + '" placeholder="Como podemos te chamar?"></label>' +
-      '<label class="campo"><span>Celular (WhatsApp)</span><input name="celular" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" value="' + esc(anterior.celular || '') + '" placeholder="(11) 90000-0000"></label>' +
-      '<label class="consent"><input type="checkbox" name="ok" required> <span>Concordo que meu nome e celular sejam usados só para identificar meu pedido e minha comanda. <a href="#" id="verPriv">Saiba mais</a></span></label>' +
-      '<button class="btn" type="submit">Ver o cardápio</button></form>' + rodape();
-    const f = $app.querySelector('#cad');
-    f.celular.addEventListener('input', () => { f.celular.value = mascara(f.celular.value); });
-    $app.querySelector('#verPriv').addEventListener('click', (e) => { e.preventDefault(); folhaPrivacidade(); });
+      '<section class="capa" style="min-height:36dvh"><img class="logo" src="img/logo-branca.png" alt="Pesqueiro LG">' +
+      '<span class="chip-ponto"><i></i>' + esc(lago.nome) + (bancoFixo ? ' · Banco ' + bancoFixo : '') + '</span>' +
+      '<h1>' + (est.conta ? 'Olá, ' + esc((est.conta.nome || '').split(' ')[0]) + '!' : 'Bem-vindo ao Pesqueiro LG') + '</h1><p>Faça seu pedido daqui. A gente leva até você no lago.</p></section>' +
+      '<form class="cartao" id="fFicha" novalidate><h2>Antes do cardápio</h2><p class="sub">Assim a equipe sabe de quem é o pedido e onde entregar.</p>' +
+      (semConta ? '<label class="campo"><span>Seu nome</span><input name="nome" autocomplete="given-name" required maxlength="60" value="' + esc(anterior.nome || '') + '" placeholder="Como podemos te chamar?"></label>' +
+        '<label class="campo"><span>Celular (WhatsApp)</span><input name="celular" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" value="' + esc(anterior.celular || '') + '" placeholder="(11) 90000-0000"></label>' : '') +
+      '<div class="duas-num">' +
+      '<label class="campo num"><span>Nº da sua ficha</span><input name="ficha" inputmode="numeric" pattern="[0-9]*" maxlength="6" required placeholder="18"><small>O número que o caixa te deu na entrada</small></label>' +
+      '<label class="campo num"><span>Nº do seu banco</span><input name="banco" inputmode="numeric" pattern="[0-9]*" maxlength="3" required placeholder="3" value="' + bancoFixo + '"' + (bancoFixo ? ' readonly' : '') + '><small>' + (bancoFixo ? 'Já veio pelo QR code' : 'Está no banquinho onde você sentou') + '</small></label>' +
+      '</div>' +
+      (semConta ? '<label class="consent"><input type="checkbox" name="ok" required> <span>Concordo que meu nome e celular sejam usados só para identificar meus pedidos. <a href="#" id="verPriv">Saiba mais</a></span></label>' : '') +
+      '<button class="btn" type="submit">Ver o cardápio</button>' +
+      '<button class="btn sec" type="button" id="outroLago" style="margin-top:10px">Não estou no ' + esc(lago.nome) + '</button></form>' + rodape();
+    const f = $app.querySelector('#fFicha');
+    if (f.celular) f.celular.addEventListener('input', () => { f.celular.value = mascara(f.celular.value); });
+    f.ficha.addEventListener('input', () => { f.ficha.value = f.ficha.value.replace(/\D/g, ''); });
+    f.banco.addEventListener('input', () => { f.banco.value = f.banco.value.replace(/\D/g, ''); });
+    const vp = $app.querySelector('#verPriv'); if (vp) vp.addEventListener('click', (e) => { e.preventDefault(); folhaPrivacidade(); });
+    $app.querySelector('#outroLago').addEventListener('click', () => { est.lagoUrl = null; est.pontoUrl = null; telaEscolherLago(); });
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (f.nome.value.trim().length < 2) { aviso('Digite seu nome.', true); f.nome.focus(); return; }
-      if (!f.ok.checked) { aviso('Marque que concorda para continuar.', true); return; }
-      const b = f.querySelector('button'); b.disabled = true; b.textContent = 'Abrindo sua comanda…';
+      const nome = semConta ? f.nome.value.trim() : est.conta.nome;
+      const celular = semConta ? f.celular.value : est.conta.celular;
+      if (semConta && nome.length < 2) { aviso('Digite seu nome.', true); f.nome.focus(); return; }
+      if (!f.ficha.value) { aviso('Digite o número da sua ficha.', true); f.ficha.focus(); return; }
+      const idPonto = lago.letra + parseInt(f.banco.value, 10);
+      if (!est.pontos.some((x) => x.id === idPonto)) { aviso('Banco ' + (f.banco.value || '?') + ' não existe no ' + lago.nome + '. Confira o número.', true); f.banco.focus(); return; }
+      if (semConta && !f.ok.checked) { aviso('Marque que concorda para continuar.', true); return; }
+      const b = f.querySelector('button[type=submit]'); b.disabled = true; b.textContent = 'Abrindo sua ficha…';
       try {
-        const r = await Loja.abrirComanda(p, f.nome.value, f.celular.value);
-        est.sessao = { token: r.token, numero: r.numero, nome: f.nome.value.trim(), ponto: p };
-        gravar(CHAVE_SESSAO, est.sessao); gravar('plg-cliente-dados', { nome: f.nome.value.trim(), celular: f.celular.value });
+        const r = await Loja.abrirComanda(idPonto, nome, celular, f.ficha.value);
+        est.sessao = { token: r.token, numero: r.numero, nome: nome, ponto: idPonto, ficha: f.ficha.value };
+        gravar(CHAVE_SESSAO, est.sessao);
+        if (semConta) gravar('plg-cliente-dados', { nome: nome, celular: celular });
         limparUrl(); irPara('cardapio');
       } catch (err) { aviso(err.message || 'Não deu certo. Tente de novo.', true); b.disabled = false; b.textContent = 'Ver o cardápio'; }
     });
@@ -126,14 +143,14 @@
   function topo(extra) {
     const s = est.sessao;
     return '<header class="topo"><img class="logo" src="img/logo-branca.png" alt="Pesqueiro LG">' +
-      '<div class="local"><small>' + areaPonto(s.ponto) + '</small><b>' + esc(nomePonto(s.ponto)) + '</b></div>' + (extra || '') + '</header>';
+      '<div class="local"><small>' + esc(areaPonto(s.ponto)) + '</small><b>' + esc(nomePonto(s.ponto)) + '</b></div>' + (extra || '') + '</header>';
   }
 
   function telaCardapio() {
     const fds = Loja.ehFimDeSemana();
     const q = est.busca.trim().toLowerCase();
     const cats = D.categorias.filter((c) => est.cardapio.some((i) => i.categoria === c.id));
-    let html = topo('<button class="btn-comanda" id="irComanda">Comanda nº ' + est.sessao.numero + '</button>' + BTN_MENU) +
+    let html = topo('<button class="btn-comanda" id="irComanda">Ficha ' + esc(est.sessao.ficha || est.sessao.numero) + '</button>' + BTN_MENU) +
       '<nav class="categorias" aria-label="Categorias">' + cats.map((c, i) => '<button type="button" data-cat="' + c.id + '" aria-current="' + (i === 0) + '">' + esc(c.nome) + '</button>').join('') + '</nav>' +
       '<div class="busca"><label class="sr" for="busca">Buscar no cardápio</label><input id="busca" type="search" placeholder="Buscar: tilápia, pastel, cerveja…" value="' + esc(est.busca) + '"></div>';
 
@@ -226,9 +243,9 @@
         '<input class="obs-item" data-obs="' + k + '" maxlength="140" placeholder="Observação (ex.: sem cebola)" value="' + esc(it.obs) + '"></div>' +
         '<div class="passo"><button type="button" data-m="' + k + '" aria-label="Tirar um">−</button><span>' + it.qtd + '</span><button type="button" data-p="' + k + '" aria-label="Pôr mais um">+</button></div></div>';
     }).join('');
-    abrirFolha('<h3>Seu pedido</h3><p class="sub">Vai para a cozinha com o seu local: <b>' + esc(nomePonto(est.sessao.ponto)) + '</b>.</p>' + linhas +
+    abrirFolha('<h3>Seu pedido</h3><p class="sub">Vai para a cozinha com a ficha <b>' + esc(est.sessao.ficha || '') + '</b> e o seu lugar: <b>' + esc(rotulo(est.sessao.ponto)) + '</b>.</p>' + linhas +
       '<div class="total-linha"><span>Total do pedido</span><b>' + brl(totalCarrinho()) + '</b></div>' +
-      '<div class="info-pag">' + ic.info + '<span>Nada é cobrado agora. Tudo fica na sua comanda nº ' + est.sessao.numero + ' e você paga no caixa antes de ir embora.</span></div>' +
+      '<div class="info-pag">' + ic.info + '<span>Nada é cobrado agora. Tudo vai para a sua ficha nº ' + esc(est.sessao.ficha || '') + ' e você paga no caixa antes de ir embora.</span></div>' +
       '<div class="acoes-folha"><button class="btn" id="enviar">Enviar para a cozinha</button><button class="btn sec" type="button" data-fechar>Continuar escolhendo</button></div>');
     $folha.querySelector('[data-fechar]').addEventListener('click', fecharFolha);
     $folha.querySelectorAll('[data-obs]').forEach((inp) => inp.addEventListener('input', () => { est.carrinho[+inp.dataset.obs].obs = inp.value; salvarCarrinho(); }));
@@ -256,7 +273,7 @@
   }
 
   function folhaPeixe() {
-    abrirFolha('<h3>Pesar e limpar o peixe</h3><p class="sub">Alguém da equipe vai até ' + esc(nomePonto(est.sessao.ponto)) + ' buscar o peixe. O valor por quilo entra na sua comanda depois da pesagem.</p>' +
+    abrirFolha('<h3>Pesar e limpar o peixe</h3><p class="sub">Alguém da equipe vai até o ' + esc(rotulo(est.sessao.ponto)) + ' buscar o peixe. O valor por quilo entra na sua ficha depois da pesagem.</p>' +
       '<form id="fpx"><div class="opcoes">' +
       ['Limpar o que eu pesquei', 'Quero comprar tilápia do viveiro'].map((o, k) => '<label><input type="radio" name="tipo" value="' + o + '"' + (k === 0 ? ' checked' : '') + '> ' + o + '</label>').join('') + '</div>' +
       '<label class="campo"><span>Como você quer?</span><select name="corte"><option>Suja</option><option>Barrigada e escama</option><option>Limpa</option><option>Posta</option><option selected>Filé</option></select></label>' +
@@ -304,26 +321,26 @@
     }).join('');
     const pediuConta = c.status === 'conta' || chs.indexOf('conta') >= 0;
     $app.innerHTML = topo('<button class="btn-comanda" id="voltar">Cardápio</button>' + BTN_MENU) +
-      '<section class="resumo-comanda"><small>Comanda nº ' + c.numero + ' · ' + esc(c.nome) + '</small><div class="valor">' + brl(c.total) + '</div>' +
-      '<div class="meta">' + (pediuConta ? 'Conta pedida. Passe no caixa e diga o número ' + c.numero + '. Quando o caixa confirmar o pagamento, esta tela muda sozinha.' + (Loja.demo ? ' (Demonstração: o caixa confirma em alguns segundos.)' : '') : 'Você paga tudo no caixa antes de ir embora.') + '</div></section>' +
+      '<section class="resumo-comanda"><small>Ficha nº ' + esc(c.ficha || est.sessao.ficha || '') + ' · ' + esc(c.nome) + ' · ' + esc(rotulo(c.ponto_id || est.sessao.ponto)) + '</small><div class="valor">' + brl(c.total) + '</div>' +
+      '<div class="meta">' + (pediuConta ? 'Caixa avisado. Passe lá com a ficha nº ' + esc(c.ficha || '') + '. Quando o caixa encerrar sua ficha, esta tela muda sozinha.' + (Loja.demo ? ' (Demonstração: o caixa encerra em alguns segundos.)' : '') : 'Pedidos feitos pelo app. A conta é fechada no caixa com a sua ficha.') + '</div></section>' +
       '<div class="grade-acoes">' +
       '<button class="acao larga" id="pedirMais">' + ic.mais + ' Pedir mais</button>' +
       '<button class="acao' + (chs.indexOf('garcom') >= 0 ? ' ativo' : '') + '" data-chamar="garcom">' + ic.garcom + 'Chamar a equipe<small>' + (chs.indexOf('garcom') >= 0 ? 'Já avisamos, aguarde' : 'Alguém vem até você') + '</small></button>' +
-      '<button class="acao' + (chs.indexOf('peixe') >= 0 ? ' ativo' : '') + '" id="peixe">' + ic.peixe + 'Pesar e limpar peixe<small>' + (chs.indexOf('peixe') >= 0 ? 'Equipe a caminho' : 'Valor por kg na comanda') + '</small></button>' +
-      '<button class="acao' + (pediuConta ? ' ativo' : '') + '" data-chamar="conta" style="grid-column:1/-1">' + ic.conta + 'Fechar a conta<small>' + (pediuConta ? 'O caixa já está com a sua comanda pronta' : 'Avisa o caixa para deixar tudo pronto') + '</small></button>' +
+      '<button class="acao' + (chs.indexOf('peixe') >= 0 ? ' ativo' : '') + '" id="peixe">' + ic.peixe + 'Pesar e limpar peixe<small>' + (chs.indexOf('peixe') >= 0 ? 'Equipe a caminho' : 'Valor por kg na ficha') + '</small></button>' +
+      '<button class="acao' + (pediuConta ? ' ativo' : '') + '" data-chamar="conta" style="grid-column:1/-1">' + ic.conta + 'Vou embora<small>' + (pediuConta ? 'O caixa já sabe e está com seus pedidos' : 'Avisa o caixa para deixar sua ficha pronta') + '</small></button>' +
       '</div>' +
       '<h2 class="titulo-lista">Seus pedidos</h2>' + (pedidos || '<p class="vazio">Você ainda não fez nenhum pedido.</p>') +
-      '<div style="padding:18px 16px 0"><button class="btn linha" id="mudarPonto">' + ic.qr + ' Mudei de lugar: escanear outro ponto</button></div>' +
-      '<p class="nota-rodape">A comanda vai junto para o novo ponto.' + (Loja.demo ? '<br><span class="selo-demo">Modo demonstração: a cozinha anda sozinha</span>' : '') + '</p>';
+      '<div style="padding:18px 16px 0"><button class="btn linha" id="mudarPonto">' + ic.qr + ' Mudei de banco ou de lago</button></div>' +
+      '<p class="nota-rodape">Seus pedidos vão junto para o novo lugar.' + (Loja.demo ? '<br><span class="selo-demo">Modo demonstração: a cozinha anda sozinha</span>' : '') + '</p>';
     $app.querySelector('#voltar').addEventListener('click', () => irPara('cardapio'));
     $app.querySelector('#menu').addEventListener('click', folhaMenu);
     $app.querySelector('#pedirMais').addEventListener('click', () => irPara('cardapio'));
     $app.querySelector('#peixe').addEventListener('click', folhaPeixe);
-    $app.querySelector('#mudarPonto').addEventListener('click', () => abrirScanner(trocarDePonto));
+    $app.querySelector('#mudarPonto').addEventListener('click', folhaMudarBanco);
     $app.querySelectorAll('[data-chamar]').forEach((b) => b.addEventListener('click', async () => {
       const t = b.dataset.chamar;
-      if (t === 'conta' && !confirm('Avisar o caixa que você vai fechar a conta?')) return;
-      try { await Loja.chamar(est.sessao.token, t, ''); aviso(t === 'conta' ? 'Caixa avisado. Passe lá com o número ' + c.numero + '.' : 'A equipe foi avisada!'); carregarComanda(); }
+      if (t === 'conta' && !confirm('Avisar o caixa que você vai embora?')) return;
+      try { await Loja.chamar(est.sessao.token, t, ''); aviso(t === 'conta' ? 'Caixa avisado. Passe lá com a ficha ' + (c.ficha || '') + '.' : 'A equipe foi avisada!'); carregarComanda(); }
       catch (err) { aviso(err.message, true); }
     }));
   }
@@ -332,12 +349,31 @@
     clearInterval(est.timer);
     const c = r.comanda;
     $app.innerHTML = '<section class="capa" style="min-height:52dvh"><img class="logo" src="img/logo-branca.png" alt="Pesqueiro LG">' +
-      '<span class="chip-ponto"><i></i>Pagamento confirmado</span>' +
-      '<h1>Conta fechada. Obrigado, ' + esc(c.nome.split(' ')[0]) + '!</h1><p>Comanda nº ' + c.numero + ' · ' + brl(c.total) + '. Volte sempre ao Pesqueiro LG. Boa pescaria!</p></section>' +
+      '<span class="chip-ponto"><i></i>Ficha encerrada no caixa</span>' +
+      '<h1>Conta fechada. Obrigado, ' + esc(c.nome.split(' ')[0]) + '!</h1><p>Ficha nº ' + esc(c.ficha || '') + ' · ' + brl(c.total) + ' em pedidos pelo app. Volte sempre ao Pesqueiro LG. Boa pescaria!</p></section>' +
       '<div class="cartao"><div class="acoes-folha"><button class="btn" id="nova">Fazer um novo pedido</button>' +
       (est.conta ? '<button class="btn sec" id="sairConta">Sair da conta</button>' : '') + '</div></div>' + rodape();
     $app.querySelector('#nova').addEventListener('click', () => sairDaComanda());
     const sc = $app.querySelector('#sairConta'); if (sc) sc.addEventListener('click', sairDaConta);
+  }
+
+  /* Mudou de banco: digita o número (o lago ele escolhe se mudou de lago também) */
+  function folhaMudarBanco() {
+    const atual = ponto(est.sessao.ponto); const lagoAtual = lagoDoPonto(est.sessao.ponto);
+    abrirFolha('<h3>Mudei de lugar</h3><p class="sub">Você está no ' + esc(rotulo(est.sessao.ponto)) + '. Seus pedidos vão junto.</p>' +
+      '<form id="fBanco"><label class="campo"><span>Lago</span><select name="lago">' + D.lagos.map((l) => '<option value="' + l.id + '"' + (lagoAtual && l.id === lagoAtual.id ? ' selected' : '') + '>' + esc(l.nome) + '</option>').join('') + '</select></label>' +
+      '<label class="campo"><span>Número do banco</span><input name="banco" inputmode="numeric" pattern="[0-9]*" maxlength="3" placeholder="' + esc(atual ? atual.nome.replace(/\D/g, '') : '') + '"></label>' +
+      '<div class="acoes-folha"><button class="btn" type="submit">Mudar</button><button class="btn sec" type="button" id="escBanco">' + ic.qr + ' Escanear a placa</button><button class="btn linha" type="button" data-fechar>Cancelar</button></div></form>');
+    $folha.querySelector('[data-fechar]').addEventListener('click', fecharFolha);
+    $folha.querySelector('#escBanco').addEventListener('click', () => { fecharFolha(); abrirScanner((r) => { if (r.ponto) trocarDePonto(r.ponto); else { est.lagoTroca = r.lago; folhaMudarBanco(); const sel = $folha.querySelector('select[name=lago]'); if (sel) sel.value = r.lago; } }); });
+    const f = $folha.querySelector('#fBanco');
+    f.banco.addEventListener('input', () => { f.banco.value = f.banco.value.replace(/\D/g, ''); });
+    f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const l = lagoInfo(f.lago.value); const id = l.letra + parseInt(f.banco.value, 10);
+      if (!est.pontos.some((x) => x.id === id)) { aviso('Esse banco não existe no ' + l.nome + '.', true); return; }
+      fecharFolha(); trocarDePonto(id);
+    });
   }
 
   async function sairDaConta() {
@@ -351,29 +387,29 @@
 
   function folhaMenu() {
     const s = est.sessao;
-    abrirFolha('<h3>' + esc(est.conta ? est.conta.nome : s.nome) + '</h3><p class="sub">' + (est.conta ? esc(est.conta.email || '') + ' · ' : 'Sem conta · ') + 'comanda nº ' + s.numero + ' · ' + esc(nomePonto(s.ponto)) + '</p>' +
+    abrirFolha('<h3>' + esc(est.conta ? est.conta.nome : s.nome) + '</h3><p class="sub">' + (est.conta ? esc(est.conta.email || '') + ' · ' : 'Sem conta · ') + 'ficha nº ' + esc(s.ficha || '') + ' · ' + esc(rotulo(s.ponto)) + '</p>' +
       '<div class="acoes-folha">' +
-      '<button class="btn sec" id="mTrocar">Mudei de lugar: escanear outro ponto</button>' +
-      '<button class="btn sec" id="mSairCmd">Sair desta comanda</button>' +
+      '<button class="btn sec" id="mTrocar">Mudei de banco ou de lago</button>' +
+      '<button class="btn sec" id="mSairCmd">Trocar o número da ficha</button>' +
       (est.conta ? '<button class="btn sec" id="mSairConta">Sair da conta / trocar de conta</button>' : '<button class="btn sec" id="mEntrar">Entrar com uma conta</button>') +
       '<button class="btn linha" data-fechar>Fechar</button></div>' +
-      '<p class="sub" style="margin-top:12px">Sair não fecha a conta: o que você pediu continua na comanda nº ' + s.numero + ' e é pago no caixa.</p>');
+      '<p class="sub" style="margin-top:12px">Sair não fecha a conta: o que você pediu continua na ficha nº ' + esc(s.ficha || '') + ' e é pago no caixa.</p>');
     $folha.querySelector('[data-fechar]').addEventListener('click', fecharFolha);
-    $folha.querySelector('#mTrocar').addEventListener('click', () => { fecharFolha(); abrirScanner(trocarDePonto); });
+    $folha.querySelector('#mTrocar').addEventListener('click', folhaMudarBanco);
     $folha.querySelector('#mSairCmd').addEventListener('click', () => {
-      if (!confirm('Sair da comanda nº ' + s.numero + ' neste celular? Ela continua aberta no caixa.')) return;
-      fecharFolha(); sairDaComanda();
+      if (!confirm('Digitou a ficha errada? Os pedidos já feitos continuam na ficha ' + (s.ficha || '') + '. Abrir de novo com outro número?')) return;
+      fecharFolha(); const pt = s.ponto; gravar(CHAVE_SESSAO, null); est.sessao = null; est.pontoUrl = pt; est.lagoUrl = null; if (location.hash) history.replaceState(null, '', location.pathname); telaFicha();
     });
     const sc = $folha.querySelector('#mSairConta'); if (sc) sc.addEventListener('click', () => {
-      if (!confirm('Sair da conta? A comanda nº ' + s.numero + ' continua aberta no caixa.')) return;
+      if (!confirm('Sair da conta? Os pedidos continuam na ficha ' + (s.ficha || '') + ' no caixa.')) return;
       sairDaConta();
     });
-    const en = $folha.querySelector('#mEntrar'); if (en) en.addEventListener('click', () => { fecharFolha(); est.semConta = false; gravar(CHAVE_SESSAO, null); est.sessao = null; est.pontoUrl = null; telaEntrar(); });
+    const en = $folha.querySelector('#mEntrar'); if (en) en.addEventListener('click', () => { fecharFolha(); est.semConta = false; const pt = s.ponto; gravar(CHAVE_SESSAO, null); est.sessao = null; est.pontoUrl = pt; telaEntrar(); });
   }
 
   function sairDaComanda(pontoAtual) {
     gravar(CHAVE_SESSAO, null); est.sessao = null; est.comanda = null;
-    est.pontoUrl = pontoAtual || null;
+    est.pontoUrl = pontoAtual || null; est.lagoUrl = null;
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
     iniciarTela();
   }
@@ -381,7 +417,7 @@
   function limparUrl() {
     // tira ?p= (e o retorno do login) da barra para que recarregar não "troque" de ponto sem querer
     const u = new URL(location.href); let mudou = false;
-    ['p', 'code', 'error', 'error_description'].forEach((k) => { if (u.searchParams.has(k)) { u.searchParams.delete(k); mudou = true; } });
+    ['p', 'lago', 'code', 'error', 'error_description'].forEach((k) => { if (u.searchParams.has(k)) { u.searchParams.delete(k); mudou = true; } });
     if (mudou) history.replaceState(null, '', u.pathname + u.search + u.hash);
   }
 
@@ -389,11 +425,11 @@
   const G_LOGO = '<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
 
   function telaEntrar() {
-    const p = est.pontoUrl;
+    const p = est.pontoUrl; const lg = p ? lagoDoPonto(p) : lagoInfo(est.lagoUrl);
     $app.innerHTML =
       '<section class="capa"><img class="logo" src="img/logo-branca.png" alt="Pesqueiro LG">' +
-      (p ? '<span class="chip-ponto"><i></i>' + esc(nomePonto(p)) + ' · ' + areaPonto(p) + '</span>' : '') +
-      '<h1>Peça sem sair do lago.</h1><p>Entre uma vez e, nas próximas visitas, é só escanear o QR code do seu ponto.</p></section>' +
+      (lg ? '<span class="chip-ponto"><i></i>' + esc(lg.nome) + (p ? ' · ' + esc(nomePonto(p)) : '') + '</span>' : '') +
+      '<h1>Peça sem sair do lago.</h1><p>Entre uma vez e, nas próximas visitas, é só escanear o QR code do lago.</p></section>' +
       '<div class="cartao"><h2>Entre para pedir</h2><p class="sub">Sua comanda fica no seu nome e você acompanha cada pedido.</p>' +
       '<div class="acoes-folha"><button class="btn google" id="google">' + G_LOGO + ' Entrar com Google</button>' +
       '<button class="btn sec" id="email">Entrar ou criar conta com e-mail</button></div>' +
@@ -456,39 +492,32 @@
 
   function depoisDeEntrar() {
     if (!est.conta.nome || !est.conta.celular) return telaPerfil();
-    if (est.pontoUrl) return abrirComandaConta(est.pontoUrl);
+    if (est.pontoUrl || est.lagoUrl) return telaFicha();
     telaInicio();
-  }
-
-  async function abrirComandaConta(p) {
-    $app.innerHTML = '<p class="vazio" style="padding-top:40vh">Abrindo sua comanda em ' + esc(nomePonto(p)) + '…</p>';
-    try {
-      const r = await Loja.abrirComanda(p, est.conta.nome, est.conta.celular);
-      est.sessao = { token: r.token, numero: r.numero, nome: est.conta.nome, ponto: p };
-      gravar(CHAVE_SESSAO, est.sessao); limparUrl(); irPara('cardapio');
-    } catch (err) { aviso(err.message || 'Não deu certo. Tente de novo.', true); est.pontoUrl = null; telaInicio(); }
   }
 
   async function telaInicio() {
     const c = est.conta; const primeiro = (c.nome || '').split(' ')[0];
     $app.innerHTML = '<header class="topo"><img class="logo" src="img/logo-branca.png" alt="Pesqueiro LG"><div class="local"><small>Olá</small><b>' + esc(primeiro) + '</b></div><button class="btn-comanda" id="sairConta">Sair</button></header>' +
-      '<section class="inicio"><h1>Onde você está hoje?</h1><p>Aponte a câmera para o QR code da placa do seu ponto ou da sua mesa.</p>' +
-      '<button class="btn grande" id="escanear">' + ic.qr + ' Escanear QR code do ponto</button>' +
-      '<button class="btn sec" id="lista">Escolher o ponto na lista</button></section>' +
+      '<section class="inicio"><h1>Em qual lago você vai pescar?</h1><p>Aponte a câmera para o QR code da placa do lago.</p>' +
+      '<button class="btn grande" id="escanear">' + ic.qr + ' Escanear QR code do lago</button>' +
+      '<button class="btn sec" id="lista">Escolher o lago na lista</button></section>' +
       '<h2 class="titulo-lista">Suas visitas</h2><div id="visitas"><p class="vazio">Carregando…</p></div>' + rodape();
-    $app.querySelector('#escanear').addEventListener('click', () => abrirScanner(pontoEscolhido));
-    $app.querySelector('#lista').addEventListener('click', telaEscolherPonto);
+    $app.querySelector('#escanear').addEventListener('click', () => abrirScanner(lugarLido));
+    $app.querySelector('#lista').addEventListener('click', telaEscolherLago);
     $app.querySelector('#sairConta').addEventListener('click', async () => { await Loja.sairConta(); est.conta = null; iniciarTela(); });
     const vs = await Loja.minhasVisitas().catch(() => []);
     const $v = $app.querySelector('#visitas'); if (!$v) return;
-    $v.innerHTML = vs.length ? vs.map((v) => '<div class="visita"><div><b>' + new Date(v.aberta_em).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) + ' · ' + esc(nomePonto(v.ponto_id)) + '</b><small>Comanda nº ' + v.numero + (v.status === 'paga' ? ' · paga' : ' · aberta') + '</small></div><span>' + brl(v.total) + '</span></div>').join('')
+    $v.innerHTML = vs.length ? vs.map((v) => '<div class="visita"><div><b>' + new Date(v.aberta_em).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) + ' · ' + esc(rotulo(v.ponto_id)) + '</b><small>Ficha nº ' + esc(v.ficha || v.numero) + (v.status === 'paga' ? ' · paga' : ' · aberta') + '</small></div><span>' + brl(v.total) + '</span></div>').join('')
       : '<p class="vazio">Sua primeira visita aparece aqui.</p>';
   }
 
-  function pontoEscolhido(p) {
-    est.pontoUrl = p;
+  /* Resultado do QR: placa do lago (?lago=) ou placa de um banco (?p=E3) */
+  function lugarLido(r) {
+    est.pontoUrl = r.ponto || null; est.lagoUrl = r.lago || null;
+    if (!est.conta && !est.semConta) return telaEntrar();
     if (est.conta) return depoisDeEntrar();
-    telaCadastro();
+    telaFicha();
   }
 
   /* ---------- leitor de QR code dentro do site ---------- */
@@ -498,14 +527,16 @@
     if (window.jsQR) return Promise.resolve();
     return new Promise((ok, erro) => { const s = document.createElement('script'); s.src = 'vendor/jsqr.min.js'; s.onload = ok; s.onerror = erro; document.head.appendChild(s); });
   }
-  function lerPonto(texto) {
-    let id = '';
-    try { id = new URL(texto).searchParams.get('p') || ''; } catch (e) { id = texto; }
-    id = String(id).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-    return est.pontos.some((x) => x.id === id) ? id : null;
+  function lerQr(texto) {
+    let p = '', l = '';
+    try { const u = new URL(texto); p = u.searchParams.get('p') || ''; l = u.searchParams.get('lago') || ''; } catch (e) { p = texto; }
+    p = String(p).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    if (p && est.pontos.some((x) => x.id === p)) return { ponto: p };
+    if (l && lagoInfo(l)) return { lago: l };
+    return null;
   }
   async function abrirScanner(aoLer) {
-    abrirFolha('<h3>Escanear QR code</h3><p class="sub">Aponte para a placa do ponto ou da mesa.</p>' +
+    abrirFolha('<h3>Escanear QR code</h3><p class="sub">Aponte para a placa do lago.</p>' +
       '<div class="camera"><video id="video" playsinline muted></video><div class="mira"></div></div>' +
       '<p class="sub" id="msgCam" style="margin-top:12px">Abrindo a câmera…</p>' +
       '<div class="acoes-folha"><button class="btn sec" type="button" id="cancelarCam">Cancelar</button></div>');
@@ -537,9 +568,9 @@
         }
       } catch (e) { /* tenta de novo */ }
       if (texto) {
-        const id = lerPonto(texto);
-        if (id) { if (navigator.vibrate) navigator.vibrate(60); fechar(); aoLer(id); return; }
-        msg.textContent = 'Esse QR code não é de um ponto do Pesqueiro LG.';
+        const r = lerQr(texto);
+        if (r) { if (navigator.vibrate) navigator.vibrate(60); fechar(); aoLer(r); return; }
+        msg.textContent = 'Esse QR code não é de um lago do Pesqueiro LG.';
       }
       setTimeout(passo, 180);
     };
@@ -547,8 +578,8 @@
   }
 
   async function trocarDePonto(id) {
-    if (!est.sessao || id === est.sessao.ponto) { aviso('Você já está em ' + nomePonto(id) + '.'); return; }
-    try { await Loja.mudarPonto(est.sessao.token, id); est.sessao.ponto = id; gravar(CHAVE_SESSAO, est.sessao); aviso('Sua comanda agora está em ' + nomePonto(id) + '.'); rota(); }
+    if (!est.sessao || id === est.sessao.ponto) { aviso('Você já está no ' + rotulo(id) + '.'); return; }
+    try { await Loja.mudarPonto(est.sessao.token, id); est.sessao.ponto = id; gravar(CHAVE_SESSAO, est.sessao); aviso('Pronto! Agora você está no ' + rotulo(id) + '.'); rota(); }
     catch (err) { aviso(err.message, true); }
   }
 
@@ -569,9 +600,9 @@
 
   function iniciarTela() {
     if (!est.conta && !est.semConta) return telaEntrar();
-    if (est.conta) { if (!est.conta.nome || !est.conta.celular) return telaPerfil(); return est.pontoUrl ? abrirComandaConta(est.pontoUrl) : telaInicio(); }
-    if (!est.pontoUrl) return telaEscolherPonto();
-    telaCadastro();
+    if (est.conta) { if (!est.conta.nome || !est.conta.celular) return telaPerfil(); return (est.pontoUrl || est.lagoUrl) ? telaFicha() : telaInicio(); }
+    if (!est.pontoUrl && !est.lagoUrl) return telaEscolherLago();
+    telaFicha();
   }
 
   /* ---------- início ---------- */
@@ -593,6 +624,8 @@
     }
     est.carrinho = est.carrinho.filter((i) => est.cardapio.some((c) => c.id === i.id));
     if (p && est.pontos.some((x) => x.id === p)) est.pontoUrl = p;
+    const lg = (u.searchParams.get('lago') || '').toLowerCase();
+    if (!est.pontoUrl && lagoInfo(lg)) est.lagoUrl = lg;
 
     if (est.sessao) {
       // confere se a comanda ainda está aberta
@@ -603,7 +636,7 @@
         // escaneou o QR de outro ponto: a comanda muda de lugar
         await Loja.mudarPonto(est.sessao.token, est.pontoUrl).catch(() => {});
         est.sessao.ponto = est.pontoUrl; gravar(CHAVE_SESSAO, est.sessao);
-        setTimeout(() => aviso('Sua comanda agora está em ' + nomePonto(est.pontoUrl) + '.'), 900);
+        setTimeout(() => aviso('Agora você está no ' + rotulo(est.pontoUrl) + '.'), 900);
       }
     }
     limparUrl();

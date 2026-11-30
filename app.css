@@ -295,3 +295,13 @@ img { max-width: 100%; display: block; }
 .visita span { font-weight: 700; color: var(--laranja-texto); }
 
 .btn-menu { border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.08); color: #fff; border-radius: 10px; width: 38px; height: 34px; display: grid; place-items: center; flex: none; }
+
+/* ---------- lagos, ficha e banco ---------- */
+.lista-lagos { display: grid; gap: 10px; }
+.lista-lagos button { display: flex; justify-content: space-between; align-items: center; text-align: left; border: 1.5px solid var(--linha); background: var(--fundo); border-radius: 14px; padding: 16px; font-size: 16px; }
+.lista-lagos button:hover { border-color: var(--laranja); }
+.lista-lagos small { color: var(--suave); font-size: 12px; }
+.duas-num { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.campo.num input { font-size: 26px; font-weight: 800; text-align: center; letter-spacing: .04em; padding: 12px; }
+.campo.num input[readonly] { background: var(--superficie-2); color: var(--suave); }
+.campo.num small { display: block; font-size: 11.5px; color: var(--suave); margin-top: 6px; line-height: 1.3; }
