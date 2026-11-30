@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Pesqueiro LG · Peça pelo celular</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#1a194e">
+  <meta name="description" content="Peça do lago ou da mesa pelo celular. O pedido vai direto para a cozinha do Pesqueiro LG.">
+  <meta property="og:title" content="Pesqueiro LG · Peça pelo celular">
+  <meta property="og:description" content="Escaneie o QR code do seu ponto e peça sem sair do lago.">
+  <meta property="og:image" content="og.jpg">
+  <link rel="icon" href="img/icone.png">
+  <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="abertura" id="abertura" aria-hidden="true">
+    <img src="img/logo-branca.png" alt="">
+  </div>
+
+  <main id="app" aria-live="polite"></main>
+
+  <div class="folha-fundo" id="folhaFundo" hidden></div>
+  <section class="folha" id="folha" role="dialog" aria-modal="true" hidden></section>
+  <div class="aviso" id="aviso" role="status" hidden></div>
+
+  <script src="config.js"></script>
+  <script src="vendor/supabase.min.js"></script>
+  <script src="dados.js"></script>
+  <script src="loja.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
